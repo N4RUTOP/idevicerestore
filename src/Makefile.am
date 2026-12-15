@@ -46,7 +46,7 @@ libidevicerestore_la_SOURCES = \
 	asr.c asr.h \
 	fdr.c fdr.h \
 	ace3.c ace3.h \
-	download.c download.h \
+	download.c download.h tss_tls.h \
 	locking.c locking.h
 if HAVE_LIMERA1N
 libidevicerestore_la_SOURCES += limera1n_payload.h limera1n.c limera1n.h

@@ -26,6 +26,7 @@
 #include <libtatsu/tss.h>
 
 #include "download.h"
+#include "tss_tls.h"
 #include "common.h"
 
 #define TSS_DEFAULT_URL "https://gs.apple.com/TSS/controller?action=2"
@@ -218,7 +219,7 @@ static void tss_log_failure_reason(plist_t request, const char* server_url)
 	curl_easy_setopt(handle, CURLOPT_URL, server_url ? server_url : TSS_DEFAULT_URL);
 	curl_easy_setopt(handle, CURLOPT_TIMEOUT, 30L);
 
-	CURLcode res = curl_easy_perform(handle);
+	CURLcode res = apple_tss_perform(handle, server_url);
 	curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &http_code);
 	curl_slist_free_all(header);
 	curl_easy_cleanup(handle);
