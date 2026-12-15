@@ -31,14 +31,21 @@
 #define TSS_DEFAULT_URL "https://gs.apple.com/TSS/controller?action=2"
 
 typedef struct {
-	int length;
+	size_t length;
 	char* content;
 } curl_response;
 
 static size_t download_write_buffer_callback(char* data, size_t size, size_t nmemb, curl_response* response) {
+	if (size && nmemb > (SIZE_MAX - response->length - 1) / size) {
+		return 0;
+	}
 	size_t total = size * nmemb;
 	if (total != 0) {
-		response->content = realloc(response->content, response->length + total + 1);
+		char* content = realloc(response->content, response->length + total + 1);
+		if (!content) {
+			return 0;
+		}
+		response->content = content;
 		memcpy(response->content + response->length, data, total);
 		response->content[response->length + total] = '\0';
 		response->length += total;
@@ -55,10 +62,7 @@ int download_to_buffer(const char* url, void** buf, size_t* length)
 		return -1;
 	}
 
-	curl_response response;
-	response.length = 0;
-	response.content = malloc(1);
-	response.content[0] = '\0';
+	curl_response response = { 0, NULL };
 
 	if (log_level >= LL_DEBUG)
 		curl_easy_setopt(handle, CURLOPT_VERBOSE, 1);
@@ -76,13 +80,14 @@ int download_to_buffer(const char* url, void** buf, size_t* length)
 	curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1);
 	curl_easy_setopt(handle, CURLOPT_URL, url);
 
-	curl_easy_perform(handle);
+	CURLcode result = curl_easy_perform(handle);
 	curl_easy_cleanup(handle);
 
-	if (response.length > 0) {
+	if (result == CURLE_OK && response.length > 0) {
 		*length = response.length;
 		*buf = response.content;
 	} else {
+		free(response.content);
 		res = -1;
 	}
 
@@ -192,10 +197,7 @@ static void tss_log_failure_reason(plist_t request, const char* server_url)
 		return;
 	}
 
-	curl_response response;
-	response.length = 0;
-	response.content = malloc(1);
-	response.content[0] = '\0';
+	curl_response response = { 0, NULL };
 	errbuf[0] = '\0';
 
 	struct curl_slist* header = NULL;
@@ -203,7 +205,9 @@ static void tss_log_failure_reason(plist_t request, const char* server_url)
 	header = curl_slist_append(header, "Content-type: text/xml; charset=\"utf-8\"");
 	header = curl_slist_append(header, "Expect:");
 
-	curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 0);
+	/* Keep libtatsu's TLS verification policy for the diagnostic retry. */
+	curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 1L);
+	curl_easy_setopt(handle, CURLOPT_SSL_VERIFYHOST, 2L);
 	curl_easy_setopt(handle, CURLOPT_ERRORBUFFER, errbuf);
 	curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, (curl_write_callback)&download_write_buffer_callback);
 	curl_easy_setopt(handle, CURLOPT_WRITEDATA, &response);
@@ -220,11 +224,11 @@ static void tss_log_failure_reason(plist_t request, const char* server_url)
 	curl_easy_cleanup(handle);
 	free(xml);
 
-	const char* status = strstr(response.content, "STATUS=");
+	const char* status = response.content ? strstr(response.content, "STATUS=") : NULL;
 	if (res != CURLE_OK) {
 		logger(LL_ERROR, "TSS server could not be reached: %s\n", errbuf[0] ? errbuf : curl_easy_strerror(res));
 	} else if (status == NULL) {
-		logger(LL_ERROR, "TSS server answered without a status (HTTP %ld, %d bytes)\n", http_code, response.length);
+		logger(LL_ERROR, "TSS server answered without a status (HTTP %ld, %zu bytes)\n", http_code, response.length);
 	} else {
 		int status_code = atoi(status + 7);
 		const char* message = strstr(response.content, "MESSAGE=");

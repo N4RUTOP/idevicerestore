@@ -46,8 +46,7 @@ int dfu_client_new(struct idevicerestore_client_t* client)
 	irecv_client_t dfu = NULL;
 
 	if (client->dfu == NULL) {
-		client->dfu = (struct dfu_client_t*)malloc(sizeof(struct dfu_client_t));
-		memset(client->dfu, 0, sizeof(struct dfu_client_t));
+		client->dfu = calloc(1, sizeof(*client->dfu));
 		if (client->dfu == NULL) {
 			logger(LL_ERROR, "Out of memory\n");
 			return -1;
@@ -461,6 +460,7 @@ int dfu_enter_recovery(struct idevicerestore_client_t* client, plist_t build_ide
 	mutex_lock(&client->device_event_mutex);
 
 	if (dfu_send_component(client, build_identity, "iBSS") < 0) {
+		mutex_unlock(&client->device_event_mutex);
 		logger(LL_ERROR, "Unable to send iBSS to device\n");
 		irecv_close(client->dfu->client);
 		client->dfu->client = NULL;
